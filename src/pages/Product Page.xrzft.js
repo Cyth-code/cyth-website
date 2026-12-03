@@ -653,22 +653,47 @@ function wireCompetitorHover() {
 // ================================
 // SEO
 // ================================
-async function applySeo(product) {
+async function applySeo(extData, product) {
   const tags = product?.seoData?.tags || [];
- 
+
   const metaTag = tags.find(
     (t) => t.type === "meta" && t.props?.name === "description"
   );
- 
+
   if (metaTag?.props) {
     await wixSeoFrontend.setMetaTags([metaTag.props]);
   }
- 
+
   const titleTag = tags.find((t) => t.type === "title");
   if (titleTag?.children) {
     await wixSeoFrontend.setTitle(titleTag.children);
   }
- 
+
+  if (extData?.model && extData.model !== "empty") {
+    await wixSeoFrontend.setStructuredData([{
+      "@context": "https://schema.org",
+      "@type":    "Product",
+      "name":        extData.model,
+      "sku":         extData.sku,
+      "mpn":         extData.sku,
+      "description": extData.primaryDesc !== "empty" ? extData.primaryDesc : undefined,
+      "brand": { "@type": "Brand", "name": "NI" },
+      "additionalProperty": [{
+        "@type": "PropertyValue",
+        "name":  "Lifecycle Status",
+        "value": extData.lifecycleStatus
+      }],
+      "offers": {
+        "@type":        "Offer",
+        "priceCurrency": "USD",
+        "price":        product?.price ?? undefined,
+        "availability": extData.lifecycleStatus === "Obsolete"
+          ? "https://schema.org/Discontinued"
+          : "https://schema.org/InStock"
+      }
+    }]);
+  }
+
   L("SEO applied", { hasMeta: !!metaTag, hasTitle: !!titleTag });
 }
  
@@ -863,11 +888,12 @@ $w.onReady(async () => {
       getPartnerInventoryData(currentProduct.sku)
     ]);
  
+    L("Product data combined", { extData, product: currentProduct });
     await setPageContentAndStates(currentProduct, extData, inventoryData);
     // Expand the dropdown after setPageContentAndStates fully resolves so the
     // multistate switch (changeState) can't reset the child expand state.
     await prepareDropdownOnLoad(extData.model, currentProduct.sku);
-    await applySeo(currentProduct);
+    await applySeo(extData, currentProduct);
     await loadDocsForProduct(extData.sku, extData.model);
 
     L("onReady complete");
