@@ -670,6 +670,12 @@ async function applySeo(extData, product) {
   }
 
   if (extData?.model && extData.model !== "empty") {
+    const wixImageUri = product?.mainMedia;
+    const imageMatch = wixImageUri?.match(/wix:image:\/\/v1\/([^/]+)/);
+    const imageUrl = imageMatch
+      ? `https://static.wixstatic.com/media/${imageMatch[1]}`
+      : undefined;
+
     await wixSeoFrontend.setStructuredData([{
       "@context": "https://schema.org",
       "@type":    "Product",
@@ -677,6 +683,7 @@ async function applySeo(extData, product) {
       "sku":         extData.sku,
       "mpn":         extData.sku,
       "description": extData.primaryDesc !== "empty" ? extData.primaryDesc : undefined,
+      "image":       imageUrl,
       "brand": { "@type": "Brand", "name": "NI" },
       "additionalProperty": [{
         "@type": "PropertyValue",
@@ -685,6 +692,7 @@ async function applySeo(extData, product) {
       }],
       "offers": {
         "@type":        "Offer",
+        "url":          wixLocation.url,
         "priceCurrency": "USD",
         "price":        product?.price ?? undefined,
         "availability": extData.lifecycleStatus === "Obsolete"
