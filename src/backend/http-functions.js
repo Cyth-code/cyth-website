@@ -10,29 +10,31 @@
 import { ok, forbidden, serverError } from 'wix-http-functions';
 import { mediaManager } from 'wix-media-backend';
 
-const LIST_MEDIA_KEY = 'meuSa7DyAxGfVg5X8vPhy1DfQtCCrd29'; // pick any long random text
-const LIST_MEDIA_FOLDERS = ['Images by SKU 4'];              // add a second folder if you used one
+const LIST_MEDIA_KEY = 'CHANGE-ME-to-a-long-random-string'; // keep the key you already set
+// Path to each upload folder, from the top of Media Manager. Each name only needs to START
+// with the text given, so '_CORE Site' matches the full name of that top folder.
+const LIST_MEDIA_PATHS = [
+  ['_CORE Site', 'eCommerce', 'NI Product Images', 'Images by SKU 4'],
+  // add a second path here if you used another folder, e.g. [..., 'Images by SKU 5']
+];
 
-async function lm_findFolderIds(names) {
-  const found = {};
-  const queue = [undefined]; // root
-  while (queue.length && Object.keys(found).length < names.length) {
-    const parent = queue.shift();
-    let skip = 0, page;
+// Walks the path one level at a time (a few calls instead of scanning every folder, which timed out).
+async function lm_folderIdForPath(path) {
+  let parent;
+  for (const name of path) {
+    let skip = 0, page, matches = [];
     do {
       page = await mediaManager.listFolders(parent ? { parentFolderId: parent } : {}, undefined, { limit: 100, skip });
-      for (const f of page) {
-        if (names.includes(f.folderName)) (found[f.folderName] = found[f.folderName] || []).push(f.folderId);
-        queue.push(f.folderId);
-      }
+      matches.push(...page.filter(f => f.folderName === name || f.folderName.startsWith(name)));
       skip += page.length;
     } while (page.length === 100);
+    const exact = matches.filter(f => f.folderName === name);
+    const pick = exact.length === 1 ? exact : matches;
+    if (pick.length === 0) throw new Error(`Folder not found: "${name}" (in path ${path.join(' > ')})`);
+    if (pick.length > 1) throw new Error(`More than one folder matches "${name}": ${pick.map(f => f.folderName).join(', ')}`);
+    parent = pick[0].folderId;
   }
-  for (const n of names) {
-    if (!found[n]) throw new Error(`Folder not found: "${n}"`);
-    if (found[n].length > 1) throw new Error(`More than one folder named "${n}". Rename one so it is unique.`);
-  }
-  return names.map(n => found[n][0]);
+  return parent;
 }
 
 export async function get_listMediaFiles(request) {
@@ -40,7 +42,8 @@ export async function get_listMediaFiles(request) {
   try {
     const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const lines = ['SKU,MediaID,OriginalFileName,Folder,Width,Height,SizeBytes,Created,Hash'];
-    const ids = await lm_findFolderIds(LIST_MEDIA_FOLDERS);
+    const ids = [];
+    for (const p of LIST_MEDIA_PATHS) ids.push(await lm_folderIdForPath(p));
     for (let k = 0; k < ids.length; k++) {
       let skip = 0, page;
       do {
@@ -51,7 +54,7 @@ export async function get_listMediaFiles(request) {
           // Strip extension and copy markers like " (1)" or " - Copy" so re-uploads map to the same SKU.
           const sku = orig.replace(/\.(jpe?g|png|webp|gif)$/i, '').replace(/\s*\(\d+\)$/, '').replace(/\s*-\s*copy(\s*\d+)?$/i, '').trim();
           const created = f._createdDate ? new Date(f._createdDate).toISOString() : '';
-          lines.push([sku, f.fileName, orig, LIST_MEDIA_FOLDERS[k], f.width, f.height, f.sizeInBytes, created, f.hash].map(q).join(','));
+          lines.push([sku, f.fileName, orig, LIST_MEDIA_PATHS[k][LIST_MEDIA_PATHS[k].length - 1], f.width, f.height, f.sizeInBytes, created, f.hash].map(q).join(','));
         }
         skip += page.length;
       } while (page.length === 100);
