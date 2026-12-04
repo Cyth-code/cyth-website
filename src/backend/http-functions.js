@@ -10,11 +10,10 @@
 import { ok, forbidden, serverError } from 'wix-http-functions';
 import { mediaManager } from 'wix-media-backend';
 
-const LIST_MEDIA_KEY = 'CHANGE-ME-to-a-long-random-string'; // keep the key you already set
+const LIST_MEDIA_KEY = 'meuSa7DyAxGfVg5X8vPhy1DfQtCCrd29'; // keep the key you already set
 // Path to each upload folder, from the top of Media Manager. Each name only needs to START
 // with the text given, so '_CORE Site' matches the full name of that top folder.
-const LIST_MEDIA_PATHS = [
-  ['_CORE Site', 'eCommerce', 'NI Product Images', 'Images by SKU 4'],
+const LIST_MEDIA_PATHS = ['Images by SKU 4'],
   // add a second path here if you used another folder, e.g. [..., 'Images by SKU 5']
 ];
 
