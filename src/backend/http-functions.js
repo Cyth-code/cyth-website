@@ -1,72 +1,66 @@
-import { ok, forbidden } from "wix-http-functions";
-import { mediaManager } from "wix-media-backend";
-import wixData from "wix-data";
+// ADD to src/backend/http-functions.js (create the file if it doesn't exist).
+// If http-functions.js already exists, paste the imports at the top (skip any already there)
+// and paste the rest at the bottom. Don't replace the existing functions.
+//
+// After the site is published, open in a browser:
+//   https://www.cyth.com/_functions/listMediaFiles?key=YOUR_KEY
+// It downloads media_ids.csv (SKU, MediaID, size, date, hash). Read-only: changes nothing.
+// Delete this function afterwards.
 
-const API_SECRET = "98ec83f1341a0c60707f81daa06b11411c4b89a9ba8d0792c0b9cb2d4df7c834";
-const COLLECTION = "Import913";
+import { ok, forbidden, serverError } from 'wix-http-functions';
+import { mediaManager } from 'wix-media-backend';
 
-function checkAuth(request) {
-  return request.headers["x-api-secret"] === API_SECRET;
-}
+const LIST_MEDIA_KEY = 'CHANGE-ME-to-a-long-random-string'; // pick any long random text
+const LIST_MEDIA_FOLDERS = ['Images by SKU 4'];              // add a second folder if you used one
 
-// Returns a pre-signed upload URL for large files (>700KB).
-// The Node uploader calls this first, then POSTs the file directly to the returned URL.
-// Files land in /product-docs/<sku>/ in the Media Manager.
-export function post_getUploadUrl(request) {
-  if (!checkAuth(request)) return forbidden();
-
-  return request.body.json().then((body) => {
-    return mediaManager.getUploadUrl("/product-docs/" + body.sku, {
-      mediaOptions: { mimeType: "application/pdf", mediaType: "document" },
-      metadataOptions: { isPrivate: false, isVisitorUpload: false },
-    }).then((result) => ok({ body: JSON.stringify(result) }));
-  });
-}
-
-// Uploads a small file (<700KB) via base64 POST body.
-// Returns the wix:document:// URL of the uploaded file.
-export function post_uploadDoc(request) {
-  if (!checkAuth(request)) return forbidden();
-
-  return request.body.json().then((body) => {
-    const buffer = Buffer.from(body.fileBase64, "base64");
-    return mediaManager.upload(
-      "/product-docs/" + body.sku,
-      buffer,
-      body.fileName,
-      {
-        mediaOptions: { mimeType: "application/pdf", mediaType: "document" },
-        metadataOptions: { isPrivate: false, isVisitorUpload: false },
+async function lm_findFolderIds(names) {
+  const found = {};
+  const queue = [undefined]; // root
+  while (queue.length && Object.keys(found).length < names.length) {
+    const parent = queue.shift();
+    let skip = 0, page;
+    do {
+      page = await mediaManager.listFolders(parent ? { parentFolderId: parent } : {}, undefined, { limit: 100, skip });
+      for (const f of page) {
+        if (names.includes(f.folderName)) (found[f.folderName] = found[f.folderName] || []).push(f.folderId);
+        queue.push(f.folderId);
       }
-    ).then((result) => ok({ body: JSON.stringify({ fileUrl: result.fileUrl }) }));
-  });
+      skip += page.length;
+    } while (page.length === 100);
+  }
+  for (const n of names) {
+    if (!found[n]) throw new Error(`Folder not found: "${n}"`);
+    if (found[n].length > 1) throw new Error(`More than one folder named "${n}". Rename one so it is unique.`);
+  }
+  return names.map(n => found[n][0]);
 }
 
-// Writes the final list of document URLs for a SKU to the product_docs CMS collection.
-// Upserts: updates the existing row if one exists, inserts a new row otherwise.
-// Accepts an empty fileUrls array to create a placeholder row for SKUs with no docs.
-export function post_commitSkuDocs(request) {
-  if (!checkAuth(request)) return forbidden();
-
-  return request.body.json().then((body) => {
-    const { sku, fileUrls } = body;
-
-    return wixData.query(COLLECTION)
-      .eq("sku", sku)
-      .find({ suppressAuth: true })
-      .then((results) => {
-        const existing = results.items[0];
-        const item = existing
-          ? { ...existing, documents: fileUrls }
-          : { sku, documents: fileUrls };
-
-        const op = existing
-          ? wixData.update(COLLECTION, item, { suppressAuth: true })
-          : wixData.insert(COLLECTION, item, { suppressAuth: true });
-
-        return op.then((saved) =>
-          ok({ body: JSON.stringify({ sku: saved.sku, urls: saved.documents }) })
-        );
-      });
-  });
+export async function get_listMediaFiles(request) {
+  if (request.query.key !== LIST_MEDIA_KEY) return forbidden({ body: 'Forbidden' });
+  try {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = ['SKU,MediaID,OriginalFileName,Folder,Width,Height,SizeBytes,Created,Hash'];
+    const ids = await lm_findFolderIds(LIST_MEDIA_FOLDERS);
+    for (let k = 0; k < ids.length; k++) {
+      let skip = 0, page;
+      do {
+        page = await mediaManager.listFiles({ parentFolderId: ids[k] }, undefined, { limit: 100, skip });
+        for (const f of page) {
+          if (f.mediaType !== 'image') continue;
+          const orig = f.originalFileName || '';
+          // Strip extension and copy markers like " (1)" or " - Copy" so re-uploads map to the same SKU.
+          const sku = orig.replace(/\.(jpe?g|png|webp|gif)$/i, '').replace(/\s*\(\d+\)$/, '').replace(/\s*-\s*copy(\s*\d+)?$/i, '').trim();
+          const created = f._createdDate ? new Date(f._createdDate).toISOString() : '';
+          lines.push([sku, f.fileName, orig, LIST_MEDIA_FOLDERS[k], f.width, f.height, f.sizeInBytes, created, f.hash].map(q).join(','));
+        }
+        skip += page.length;
+      } while (page.length === 100);
+    }
+    return ok({
+      headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': 'attachment; filename="media_ids.csv"' },
+      body: lines.join('\n'),
+    });
+  } catch (e) {
+    return serverError({ body: String(e && e.message || e) });
+  }
 }
