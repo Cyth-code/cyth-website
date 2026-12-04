@@ -10,7 +10,7 @@
 import { ok, forbidden, serverError } from 'wix-http-functions';
 import { mediaManager } from 'wix-media-backend';
 
-const LIST_MEDIA_KEY = 'CHANGE-ME-to-a-long-random-string'; // pick any long random text
+const LIST_MEDIA_KEY = 'ABCDEFGHIJKLMNOPQ'; // pick any long random text
 const LIST_MEDIA_FOLDERS = ['Images by SKU 4'];              // add a second folder if you used one
 
 async function lm_findFolderIds(names) {
