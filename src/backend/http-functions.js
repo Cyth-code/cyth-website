@@ -14,7 +14,8 @@ const LIST_MEDIA_KEY = 'meuSa7DyAxGfVg5X8vPhy1DfQtCCrd29'; // keep the key you a
 // Path to each upload folder, from the top of Media Manager. Each name only needs to START
 // with the text given, so '_CORE Site' matches the full name of that top folder.
 const LIST_MEDIA_PATHS =[
-  ['_CORE Site Media', 'eCommerce', 'NI Product Photos', 'Images by SKU 4'],
+  ['_CORE Site Media', 'eCommerce', 'Copy of NI Product Documents', 'Docs by SKU'],
+  ['_CORE Site Media', 'eCommerce', 'Copy of NI Product Documents', 'Docs by SKU 2']
   // add a second path here if you used another folder, e.g. [..., 'Images by SKU 5']
 ];
 
