@@ -19,6 +19,7 @@ const LIST_MEDIA_KEY = 'meuSa7DyAxGfVg5X8vPhy1DfQtCCrd29';
 const LIST_MEDIA_PATHS = [
   ['_CORE Site Media', 'eCommerce', 'Copy of NI Product Documents', 'Docs by SKU'],
   ['_CORE Site Media', 'eCommerce', 'Copy of NI Product Documents', 'Docs by SKU 2'],
+  ['_CORE Site Media', 'eCommerce', 'Copy of NI Product Documents', 'Docs by SKU 3'],
 ];
 
 // Walks the path one level at a time (a few calls instead of scanning every folder, which timed out).
