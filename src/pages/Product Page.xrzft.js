@@ -653,6 +653,24 @@ function wireCompetitorHover() {
 // ================================
 // SEO
 // ================================
+// Brand = first word of the SEO title ("Brand Model spec | SKU"); SKU-prefix fallback.
+const BRANDS = {
+  NI: "NI", Digilent: "Digilent", Ettus: "Ettus Research",
+  MCC: "Measurement Computing (MCC)", PCB: "PCB Piezotronics", GRAS: "GRAS",
+  Ballard: "Ballard Technology", DaniSense: "DaniSense", Basler: "Basler",
+  Emona: "Emona", APC: "APC", Astronics: "Astronics", IMI: "IMI Sensors",
+  AIM: "AIM", Hioki: "Hioki", ESPEC: "ESPEC", Pitsco: "Pitsco", GE: "GE"
+};
+
+function getBrand(title, sku) {
+  const first = (title || "").trim().split(/\s+/)[0] || "";
+  if (BRANDS[first]) return BRANDS[first];
+  if (first.startsWith("NI-")) return "NI";
+  if ((sku || "").startsWith("6069-")) return "Measurement Computing (MCC)";
+  if ((sku || "").startsWith("6002-")) return "Ettus Research";
+  return "NI";
+}
+
 async function applySeo(extData, product) {
   const tags = product?.seoData?.tags || [];
 
@@ -669,38 +687,75 @@ async function applySeo(extData, product) {
     await wixSeoFrontend.setTitle(titleTag.children);
   }
 
-  if (extData?.model && extData.model !== "empty") {
-    const wixImageUri = product?.mainMedia;
-    const imageMatch = wixImageUri?.match(/wix:image:\/\/v1\/([^/]+)/);
-    const imageUrl = imageMatch
-      ? `https://static.wixstatic.com/media/${imageMatch[1]}`
-      : undefined;
+  // ---- Structured data (one Product block for EVERY product) ----
+  const sku = product?.sku || extData?.sku;
+  const titleText = titleTag?.children || "";
+  const hasModel = extData?.model && extData.model !== "empty";
 
-    await wixSeoFrontend.setStructuredData([{
-      "@context": "https://schema.org",
-      "@type":    "Product",
-      "name":        extData.model,
-      "sku":         extData.sku,
-      "mpn":         extData.sku,
-      "description": extData.primaryDesc !== "empty" ? extData.primaryDesc : undefined,
-      "image":       imageUrl,
-      "brand": { "@type": "Brand", "name": "NI" },
-      "additionalProperty": [{
-        "@type": "PropertyValue",
-        "name":  "Lifecycle Status",
-        "value": extData.lifecycleStatus
-      }],
-      "offers": {
-        "@type":        "Offer",
-        "url":          wixLocation.url,
-        "priceCurrency": "USD",
-        "price":        product?.price ?? undefined,
-        "availability": extData.lifecycleStatus === "Obsolete"
-          ? "https://schema.org/Discontinued"
-          : "https://schema.org/InStock"
-      }
-    }]);
+  // Name: new-format SEO title ("Brand Model spec | SKU") minus the SKU;
+  // old-format titles start with the SKU, so fall back to the model / product name.
+  let name = titleText.replace(/\s*\|\s*[^|]+$/, "").trim();
+  if (!name || (sku && titleText.startsWith(sku))) {
+    name = hasModel ? extData.model : (product?.name || sku);
   }
+
+  const description =
+    metaTag?.props?.content ||
+    (extData?.primaryDesc && extData.primaryDesc !== "empty" ? extData.primaryDesc : undefined);
+
+  const wixImageUri = product?.mainMedia;
+  const imageMatch = wixImageUri?.match(/wix:image:\/\/v1\/([^/]+)/);
+  const imageUrl = imageMatch
+    ? `https://static.wixstatic.com/media/${imageMatch[1]}`
+    : undefined;
+
+  const productUrl = product?.slug
+    ? `https://www.cyth.com/products/${product.slug}`
+    : wixLocation.url;
+
+  const lifecycle = extData?.lifecycleStatus;
+  const hasLifecycle = lifecycle && !lifecycle.startsWith("Contact Cyth");
+
+  const schema = {
+    "@context": "https://schema.org",
+    "@type": "Product",
+    "name": name,
+    "description": description,
+    "sku": sku,
+    "mpn": sku,
+    "brand": { "@type": "Brand", "name": getBrand(titleText, sku) },
+    "model": hasModel ? extData.model : undefined,
+    "image": imageUrl,
+    "url": productUrl
+  };
+
+  if (hasLifecycle) {
+    schema.additionalProperty = [{
+      "@type": "PropertyValue",
+      "name": "Lifecycle Status",
+      "value": lifecycle === "LTB" ? "Last Time Buy" : lifecycle
+    }];
+  }
+
+  const price = Number(product?.price);
+  if (price > 0) {
+    schema.offers = {
+      "@type": "Offer",
+      "url": productUrl,
+      "priceCurrency": "USD",
+      "price": price.toFixed(2),
+      "availability": lifecycle === "Obsolete"
+        ? "https://schema.org/Discontinued"
+        : (product?.inStock === false
+            ? "https://schema.org/OutOfStock"
+            : "https://schema.org/InStock"),
+      "itemCondition": "https://schema.org/NewCondition",
+      "seller": { "@type": "Organization", "name": "Cyth Systems", "url": "https://www.cyth.com" }
+    };
+  }
+
+  Object.keys(schema).forEach((k) => schema[k] === undefined && delete schema[k]);
+  await wixSeoFrontend.setStructuredData([schema]);
 
   L("SEO applied", { hasMeta: !!metaTag, hasTitle: !!titleTag });
 }
